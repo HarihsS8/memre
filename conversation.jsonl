@@ -1,1 +1,1 @@
-{"role":"system","content":"memre AI memory initialized","timestamp":"2026-12-06T18:24:09Z"}
+{"schema_version":1,"event_id":"evt-bootstrap-001","session_id":"memre-bootstrap","agent_id":"memre","event_type":"message","role":"system","content":"memre AI memory initialized","timestamp":"2026-12-06T18:24:09Z"}
