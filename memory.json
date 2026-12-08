@@ -1,9 +1,10 @@
 {
   "version": 1,
+  "memory_type": "long_term",
   "memories": [],
   "metadata": {
     "name": "memre",
-    "description": "Persistent AI memory store",
+    "description": "Long-term AI memory store",
     "created_at": "2026-12-06T18:24:09Z"
   }
 }

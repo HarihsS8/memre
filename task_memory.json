@@ -1,13 +1,15 @@
 {
   "version": 1,
+  "memory_type": "short_term_working",
   "scope": "temporary_task",
   "task_id": null,
   "status": "empty",
   "created_at": null,
+  "updated_at": null,
   "expires_at": null,
   "retention": "delete_on_task_completion",
   "objective": null,
-  "context": [],
+  "working_context": [],
   "decisions": [],
   "findings": [],
   "pending_actions": []

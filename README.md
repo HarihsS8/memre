@@ -40,24 +40,39 @@ merged and which store is canonical before running multiple writers.
 
 | Path | Purpose |
 | --- | --- |
-| `memory.json` | Portable structured memory document and metadata. |
-| `memory.md` | Human-readable durable notes for people and agents. |
-| `task_memory.json` | Temporary, task-scoped context and progress; clear it when the task completes. |
+| `memory.json` | Long-term memory: durable facts, preferences, and confirmed decisions. |
+| `memory.md` | Human-readable long-term notes for people and agents. |
+| `task_memory.json` | Short-term/working memory for the active task; clear it when the task completes. |
+| `procedural_memory.json` | Reusable procedures, their applicability, steps, and validation criteria. |
 | `memory.db` | SQLite tables for structured memory records. |
 | `conversation.jsonl` | Append-only conversation log, one JSON object per line. |
 | `embedding.db` | SQLite table for embedding vectors and model metadata. |
 | `knowledge_base/` | Source documents and curated knowledge. |
 | `checkpoint.json` | Current checkpoint identifier, state, and file references. |
 
-### Suggested run lifecycle
+### Suggested agent lifecycle
 
 ```text
-load checkpoint -> retrieve relevant context -> perform authorized task
-       -> validate outcomes -> persist durable updates -> save checkpoint
+start task -> load relevant memories/procedures -> work and update task memory
+    -> validate result -> promote durable learning -> checkpoint -> clear task memory
 ```
 
-The application should handle missing, malformed, or incompatible data
-explicitly. Do not silently substitute empty memory for a failed read or write.
+At task start, inspect the checkpoint and initialize the working-memory file
+with a task ID, objective, and expiry. Retrieve only context relevant to the
+current goal. During execution, keep concise progress, decisions, and pending
+actions in working memory. At completion, validate the outcome, promote only
+durable and verified learning, save a checkpoint, and clear the temporary
+working memory. The application should handle missing, malformed, or
+incompatible data explicitly; never treat a failed read as an empty store.
+
+### Choose the right memory
+
+| Need | Read/write | Retrieval and retention |
+| --- | --- | --- |
+| Current task state, constraints, or next actions | `task_memory.json` | Exact active task; expire or clear on completion |
+| Stable user preference, confirmed fact, or decision | `memory.json` | Retrieve by relevance and scope; review for staleness |
+| Repeatable method with known preconditions | `procedural_memory.json` | Match trigger and preconditions; validate each use |
+| Original interaction or agent/tool trace | `conversation.jsonl` | Append-only audit/history; summarize rather than replay wholesale |
 
 ## Memory database
 
@@ -103,16 +118,80 @@ Applications can add fields such as `parent_event_id` or structured `metadata`
 for handoffs and tracing; document extensions and keep the standard fields
 stable. Redact sensitive values before logging tool arguments or results.
 
-`memory.json` uses a top-level `version`, `memories` array, and `metadata`
-object. A memory record should have a stable `id`, `content`, a type, creation
-and update timestamps, and optional metadata for provenance, scope, confidence,
-or expiry. Keep this contract aligned with the records written to SQLite.
+`memory.json` is the long-term memory store. It uses a top-level `version`,
+`memory_type: "long_term"`, `memories` array, and `metadata` object. Give each
+record a stable ID, a concise statement, a record type, timestamps, and enough
+provenance to evaluate its reliability. For example:
 
-`task_memory.json` is a separate scratchpad for one active task. Set its
-`task_id`, timestamps, status, and objective when starting work, then record
-only relevant context, decisions, findings, and pending actions. Do not copy
-secrets or hidden chain-of-thought into it. Clear or delete the file when the
-task completes or its expiry is reached; do not treat it as durable memory.
+```json
+{
+  "id": "mem-001",
+  "type": "preference",
+  "content": "The user prefers concise status updates.",
+  "provenance": {"source": "user", "recorded_at": "2026-12-08T13:24:21Z"},
+  "scope": "user",
+  "confidence": 1.0,
+  "created_at": "2026-12-08T13:24:21Z",
+  "updated_at": "2026-12-08T13:24:21Z",
+  "expires_at": null
+}
+```
+
+Treat confidence as a calibrated application-level value, not as proof. Keep
+contradictory claims with their provenance or resolve them through the
+application's policy; do not silently overwrite a well-sourced record. Promote
+task findings only when they are useful beyond the current task and have been
+verified.
+
+`task_memory.json` is short-term/working memory for one active task. Set
+`task_id`, `objective`, `status`, `created_at`, `updated_at`, and `expires_at`
+when beginning. Store concise, actionable items in `working_context`,
+`decisions`, `findings`, and `pending_actions`; these are task notes, not hidden
+reasoning or a full transcript. Use `active`, `blocked`, and `completed`
+statuses during operation. Because this scaffold has one task-memory file,
+applications running concurrent tasks should use a separate file or record per
+task. Clear or delete the task record on completion or expiry.
+
+`procedural_memory.json` stores reusable know-how rather than task-specific
+facts. Each procedure should have a stable `id`, `name`, `version`,
+`description`, `trigger`, `preconditions`, ordered `steps`,
+`expected_outcome`, `validation`, and provenance. Example:
+
+```json
+{
+  "id": "proc-001",
+  "name": "Run focused project tests",
+  "version": 1,
+  "description": "Validate a small code change with the narrowest relevant test command.",
+  "trigger": "A code change is ready for validation.",
+  "preconditions": ["The repository's test command is known."],
+  "steps": ["Identify tests covering the changed behavior.", "Run those tests.", "Report failures without masking them."],
+  "expected_outcome": "Relevant tests pass or actionable failures are reported.",
+  "validation": ["Confirm the test process exit status.", "Check that the test selection covers the change."],
+  "provenance": {"source": "project guidance", "verified_at": "2026-12-08T13:24:21Z"},
+  "status": "verified"
+}
+```
+
+Only reuse a procedure when its trigger, preconditions, permissions, and
+environment still apply. Procedures are guidance, not authorization; validate
+their effects and re-verify them after changes to the tools or environment.
+Mark unverified procedures as drafts and obsolete procedures as deprecated.
+
+The three memory types have different retention and retrieval behavior:
+
+| Type | Use | Lifecycle |
+| --- | --- | --- |
+| Long-term | Stable facts, preferences, and confirmed decisions | Retain, review, and expire when stale |
+| Short-term / working | Current task context and progress | Clear at task completion or expiry |
+| Procedural | Reusable methods and workflows | Retain, version, and validate before reuse |
+
+`memory.json`, `task_memory.json`, `procedural_memory.json`, and `memory.db`
+are separate representations. The scaffold does not synchronize them; choose
+a canonical source or implement an explicit synchronization policy. If using
+SQLite, store the lifecycle category (`long_term`, `short_term_working`, or
+`procedural`) in `memory_type` and put the record subtype (for example
+`preference`), provenance, or procedure-specific fields in JSON `metadata`.
 
 `checkpoint.json` identifies a saved state and points to the relevant memory,
 conversation, and knowledge paths. Update the checkpoint ID and timestamp
