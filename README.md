@@ -42,6 +42,7 @@ merged and which store is canonical before running multiple writers.
 | --- | --- |
 | `memory.json` | Portable structured memory document and metadata. |
 | `memory.md` | Human-readable durable notes for people and agents. |
+| `task_memory.json` | Temporary, task-scoped context and progress; clear it when the task completes. |
 | `memory.db` | SQLite tables for structured memory records. |
 | `conversation.jsonl` | Append-only conversation log, one JSON object per line. |
 | `embedding.db` | SQLite table for embedding vectors and model metadata. |
@@ -106,6 +107,12 @@ stable. Redact sensitive values before logging tool arguments or results.
 object. A memory record should have a stable `id`, `content`, a type, creation
 and update timestamps, and optional metadata for provenance, scope, confidence,
 or expiry. Keep this contract aligned with the records written to SQLite.
+
+`task_memory.json` is a separate scratchpad for one active task. Set its
+`task_id`, timestamps, status, and objective when starting work, then record
+only relevant context, decisions, findings, and pending actions. Do not copy
+secrets or hidden chain-of-thought into it. Clear or delete the file when the
+task completes or its expiry is reached; do not treat it as durable memory.
 
 `checkpoint.json` identifies a saved state and points to the relevant memory,
 conversation, and knowledge paths. Update the checkpoint ID and timestamp
